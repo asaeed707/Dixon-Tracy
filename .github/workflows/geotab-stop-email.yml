@@ -1,0 +1,58 @@
+name: Geotab Stop Email
+run-name: Geotab stop email / ${{ inputs.request_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: Opaque delivery request identifier
+        required: true
+        type: string
+      stop_token:
+        description: SHA256 stop identifier; no driver or location information
+        required: false
+        type: string
+      test_delivery:
+        description: Send a clearly labelled configuration test
+        default: false
+        type: boolean
+      requested_at:
+        description: UTC request timestamp
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: geotab-stop-email-${{ inputs.stop_token || inputs.request_id }}
+  cancel-in-progress: false
+jobs:
+  email:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify current stop and send email
+        id: delivery
+        env:
+          GEOTAB_USERNAME: ${{ secrets.GEOTAB_USERNAME }}
+          GEOTAB_PASSWORD: ${{ secrets.GEOTAB_PASSWORD }}
+          GEOTAB_DATABASE: ${{ secrets.GEOTAB_DATABASE }}
+          GEOTAB_SERVER: ${{ secrets.GEOTAB_SERVER }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+          EMAIL_TO: ${{ secrets.DIXON_TRACY_EMAIL_TO }}
+          STOP_TOKEN: ${{ inputs.stop_token }}
+          REQUESTED_AT: ${{ inputs.requested_at }}
+          TEST_DELIVERY: ${{ inputs.test_delivery }}
+        run: python scripts/geotab_stop_alerts/relay.py
+      - name: Email accepted by SMTP
+        if: steps.delivery.outputs.accepted == 'true'
+        run: echo 'Email accepted by the existing report email service.'
+      - name: Email suppressed after recheck
+        if: success() && steps.delivery.outputs.accepted != 'true'
+        run: echo 'No email sent; request expired, was a rerun, or the stop no longer qualified.'
