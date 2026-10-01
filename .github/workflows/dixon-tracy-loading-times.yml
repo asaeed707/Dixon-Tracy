@@ -2,10 +2,10 @@ name: Dixon Tracy Loading Times
 
 on:
   schedule:
-    # Separate UTC triggers let the gate select 5:37 AM Pacific by UTC offset,
+    # Separate UTC triggers let the gate select 1:07 AM Pacific by UTC offset,
     # even when GitHub starts a scheduled job late.
-    - cron: "37 12 * * 1-5"
-    - cron: "37 13 * * 1-5"
+    - cron: "7 8 * * 1-5"
+    - cron: "7 9 * * 1-5"
   workflow_dispatch:
     inputs:
       report_date:
@@ -32,14 +32,14 @@ jobs:
       TZ: America/Los_Angeles
 
     steps:
-      - name: Confirm 5:37 AM Pacific schedule
+      - name: Confirm 1:07 AM Pacific schedule
         id: schedule_gate
         run: |
           pacific_offset="$(TZ=America/Los_Angeles date +%z)"
           scheduled_cron="${{ github.event.schedule }}"
           if [[ "${{ github.event_name }}" != "schedule" \
-             || ( "$pacific_offset" == "-0700" && "$scheduled_cron" == "37 12 * * 1-5" ) \
-             || ( "$pacific_offset" == "-0800" && "$scheduled_cron" == "37 13 * * 1-5" ) ]]; then
+             || ( "$pacific_offset" == "-0700" && "$scheduled_cron" == "7 8 * * 1-5" ) \
+             || ( "$pacific_offset" == "-0800" && "$scheduled_cron" == "7 9 * * 1-5" ) ]]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
