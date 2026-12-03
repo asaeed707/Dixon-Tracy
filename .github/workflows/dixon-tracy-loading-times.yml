@@ -2,14 +2,18 @@ name: Dixon Tracy Loading Times
 
 on:
   schedule:
-    - cron: "37 0 * * *"
-      timezone: America/Los_Angeles
+    # UTC: 12:37 or 1:37 a.m. Pacific, depending on daylight saving time.
+    - cron: "37 8 * * *"
   workflow_dispatch:
     inputs:
       report_date:
         description: "Optional report date in YYYY-MM-DD format"
         required: false
         type: string
+
+concurrency:
+  group: dixon-tracy-report-delivery
+  cancel-in-progress: false
 
 jobs:
   build-and-email:
@@ -34,22 +38,45 @@ jobs:
         if: env.REPORT_DATE == ''
         run: echo "REPORT_DATE=$(date --date=yesterday +%F)" >> "$GITHUB_ENV"
 
+      - name: Check if this report was already sent
+        id: delivery
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/geotab-delivery-marker
+          key: geotab-dixon-tracy-sent-v1-${{ env.REPORT_DATE }}
+          lookup-only: true
+
       - name: Check out repository
+        if: steps.delivery.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
 
       - name: Set up Python
+        if: steps.delivery.outputs.cache-hit != 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: Install dependencies
+        if: steps.delivery.outputs.cache-hit != 'true'
         run: pip install -r requirements.txt
 
       - name: Build and email reports
+        if: steps.delivery.outputs.cache-hit != 'true'
         run: python scripts/dixon_tracy_loading_times.py
 
+      - name: Record successful delivery
+        if: steps.delivery.outputs.cache-hit != 'true'
+        run: printf 'sent\n' > "$RUNNER_TEMP/geotab-delivery-marker"
+
+      - name: Save delivery marker
+        if: steps.delivery.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/geotab-delivery-marker
+          key: geotab-dixon-tracy-sent-v1-${{ env.REPORT_DATE }}
+
       - name: Add report summary
-        if: always()
+        if: always() && steps.delivery.outputs.cache-hit != 'true'
         run: |
           {
             echo "## Dixon Tracy Loading Times"
@@ -79,7 +106,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload report files
-        if: always()
+        if: always() && steps.delivery.outputs.cache-hit != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: dixon-tracy-loading-times
