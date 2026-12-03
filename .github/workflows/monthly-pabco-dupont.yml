@@ -2,14 +2,18 @@ name: Monthly PABCO Tacoma and Basalite Dupont
 
 on:
   schedule:
-    - cron: "17 1 1 * *"
-      timezone: America/Los_Angeles
+    # UTC: 1:17 or 2:17 a.m. Pacific, depending on daylight saving time.
+    - cron: "17 9 1 * *"
   workflow_dispatch:
     inputs:
       report_month:
         description: "Optional report month in YYYY-MM format"
         required: false
         type: string
+
+concurrency:
+  group: monthly-pabco-dupont-report-delivery
+  cancel-in-progress: false
 
 jobs:
   build-and-email:
@@ -29,15 +33,42 @@ jobs:
       REQUIRE_EMAIL: "1"
       TZ: America/Los_Angeles
     steps:
+      - name: Set the prior Pacific calendar month
+        if: env.REPORT_MONTH == ''
+        run: echo "REPORT_MONTH=$(date --date=\"$(date +%Y-%m-01) - 1 day\" +%Y-%m)" >> "$GITHUB_ENV"
+
+      - name: Check if this report was already sent
+        id: delivery
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/geotab-delivery-marker
+          key: geotab-monthly-pabco-dupont-sent-v1-${{ env.REPORT_MONTH }}
+          lookup-only: true
+
       - uses: actions/checkout@v4
+        if: steps.delivery.outputs.cache-hit != 'true'
       - uses: actions/setup-python@v5
+        if: steps.delivery.outputs.cache-hit != 'true'
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
+        if: steps.delivery.outputs.cache-hit != 'true'
       - name: Build and email combined monthly PDF
+        if: steps.delivery.outputs.cache-hit != 'true'
         run: python scripts/monthly_pabco_dupont.py
+
+      - name: Record successful delivery
+        if: steps.delivery.outputs.cache-hit != 'true'
+        run: printf 'sent\n' > "$RUNNER_TEMP/geotab-delivery-marker"
+
+      - name: Save delivery marker
+        if: steps.delivery.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/geotab-delivery-marker
+          key: geotab-monthly-pabco-dupont-sent-v1-${{ env.REPORT_MONTH }}
       - name: Upload report and audit
-        if: always()
+        if: always() && steps.delivery.outputs.cache-hit != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: monthly-pabco-tacoma-basalite-dupont
